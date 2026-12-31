@@ -1,0 +1,72 @@
+services:
+  # MySQL 数据库服务
+  mysql:
+    image: mysql:5.7
+    container_name: harness-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-harness2026}
+      MYSQL_DATABASE: test
+      MYSQL_USER: ${MYSQL_USER:-harness}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-harness123}
+      TZ: Asia/Shanghai
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./harness-project-service/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    networks:
+      - harness-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 后端服务
+  harness-service:
+    build:
+      context: ./harness-project-service
+      dockerfile: Dockerfile
+    container_name: harness-service
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/test?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-root}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-harness2026}
+      TZ: Asia/Shanghai
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - harness-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/users"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 前端服务
+  harness-web:
+    build:
+      context: ./harness-project-web
+      dockerfile: Dockerfile
+    container_name: harness-web
+    restart: always
+    ports:
+      - "3001:80"
+    depends_on:
+      - harness-service
+    networks:
+      - harness-network
+
+volumes:
+  mysql-data:
+    driver: local
+
+networks:
+  harness-network:
+    driver: bridge
